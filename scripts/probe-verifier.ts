@@ -10,5 +10,5 @@ const claims = [
 for (const model of process.argv.slice(2)) {
   const rejected = await geminiVerifier({ apiKey: process.env.GEMINI_API_KEY!, models: [model], timeoutMs: 40_000 })(claims, () => {})
     .catch((error) => String(error));
-  console.log(model, "rejected:", JSON.stringify(rejected), "(expected [0])");
+  console.log(model, "rejected:", JSON.stringify(rejected), "(expected only index 0)");
 }

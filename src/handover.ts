@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Attempt, Extractor, Verifier } from "./llm.ts";
+import type { Attempt, Extractor, Rejection, Verifier } from "./llm.ts";
 import { reconcile, verbatim, type Decision, type Item } from "./reconcile.ts";
 import type { HandoverRequest } from "./schema.ts";
 import { collectSources } from "./sources.ts";
@@ -41,28 +41,45 @@ export function createHandoverService(extract: Extractor, verify: Verifier, cach
     const { items, warnings, decisions } = reconcile(sources, data, morningDate, hotel.timezone);
     decisions.forEach((d: Decision) => log("decision", d));
 
-    // Second pass: a summary that says more than its sources is replaced by the source's own words.
+    // Second pass: whatever the model wrote (summaries and conflict notes) is audited against the records.
     const byId = new Map(sources.map((s) => [s.id, s]));
-    const claims = items.flatMap((item, index) => item.textOrigin === "summary" && item.category !== "suspicious_instruction"
-      ? [{ index, summary: item.text, sources: item.refs.map((id) => byId.get(id)!.text) }]
-      : []);
-    let unsupported: number[] = [];
+    const evidence = (refs: string[]) => refs.map((id) => {
+      const s = byId.get(id)!;
+      return [s.room && `Room ${s.room}`, s.guest && `Guest ${s.guest}`, s.text].filter(Boolean).join(". ");
+    });
+    type Target = { item: Item; note?: string };
+    const targets: Target[] = items.flatMap((item) => [
+      ...(item.textOrigin === "summary" && item.category !== "suspicious_instruction" ? [{ item }] : []),
+      ...item.notes.map((note) => ({ item, note })),
+    ]);
+    const claims = targets.map((t, index) => ({ index, summary: t.note ?? t.item.text, sources: evidence(t.item.refs) }));
+    let rejected: Rejection[] = [];
     let verified = true;
     try {
-      unsupported = await verify(claims, (a) => log("verify_attempt", a));
+      if (claims.length) rejected = await verify(claims, (a) => log("verify_attempt", a));
     } catch (error) {
       log("verify_failed", { error: String(error) });
       verified = false;
-      unsupported = claims.map((c) => c.index);
+      rejected = claims.map((c) => ({ index: c.index, unsupported: "auditor unavailable" }));
       warnings.unshift("Summaries could not be checked, so source text is quoted instead.");
     }
-    for (const index of unsupported) {
-      const item = items[index];
-      if (!item) continue;
-      log("summary_rejected", { refs: item.refs, summary: item.text });
+    const refused = new Map(rejected.map((r) => [r.index, r.unsupported]));
+    targets.forEach(({ item, note }, index) => {
+      const why = refused.get(index);
+      if (why === undefined) {
+        if (note) {
+          const flag = `Possible conflict (${item.refs.join(", ")}): ${note}`;
+          item.flags.push(flag);
+          warnings.push(flag);
+        }
+        return;
+      }
+      log("claim_rejected", { refs: item.refs, claim: note ?? item.text, unsupported: why });
+      if (note) return;
       item.text = verbatim(byId.get(item.latest.sourceId)!.room, item.latest.quote);
       item.textOrigin = "source";
-    }
+    });
+    for (const item of items) item.notes = [];
 
     if (!sources.some((s) => s.shiftMorning === morningDate)) {
       warnings.unshift(`Nothing was recorded for the shift ending ${morningDate}; verify the feed. Items below are carried over.`);

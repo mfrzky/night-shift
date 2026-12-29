@@ -9,6 +9,8 @@ export type Item = {
   text: string; priority: Priority; state: State; refs: string[];
   category: string; flags: string[];
   textOrigin: "summary" | "source";
+  /** Conflicts proposed by the model; they become flags only after the auditor accepts them. */
+  notes: string[];
   latest: { sourceId: string; quote: string };
 };
 export type Decision = { refs: string[]; state: State | "omitted_routine"; priority?: Priority; reason: string };
@@ -68,12 +70,25 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
   const warnings: string[] = [];
   const covered = new Set<string>();
 
-  const threads = extracted.threads.map((t) => ({ ...t }));
+  // Models sometimes file one passport backlog as several overlapping compliance threads.
+  const threads: Extraction["threads"] = [];
+  for (const thread of extracted.threads) {
+    const twin = thread.category === "compliance" && threads.find((t) => t.category === "compliance"
+      && t.entries.some((a) => thread.entries.some((b) => a.sourceId === b.sourceId)));
+    if (!twin) { threads.push({ ...thread }); continue; }
+    const have = new Set(twin.entries.map((e) => e.sourceId));
+    twin.entries = [...twin.entries, ...thread.entries.filter((e) => !have.has(e.sourceId))];
+    twin.summary = ""; // neither sentence covers the merged thread: quote the latest record
+    twin.urgent ||= thread.urgent;
+    twin.conflicts = [...twin.conflicts, ...thread.conflicts];
+  }
   const mentioned = new Set(threads.flatMap((t) => t.entries.map((e) => e.sourceId)));
   // Anything the model left out still reaches the manager, as its own unsummarised thread.
   for (const s of sources.filter((s) => !mentioned.has(s.id))) {
     warnings.push(`${s.id}: not classified automatically; shown verbatim.`);
-    const effect = s.status === "resolved" ? "info" : "opens";
+    // A lead-in such as "Few things to pass on:" carries no fact of its own.
+    const leadIn = s.kind === "prose" && s.text.length < 60 && /[:：]$/.test(s.text);
+    const effect = s.status === "resolved" || leadIn ? "info" : "opens";
     const category = (CATEGORY_BY_TYPE[s.type ?? ""] ?? "info") as Extraction["threads"][number]["category"];
     // A structured record still open after the model skipped it needs a human to look.
     threads.push({ summary: "", category, urgent: s.kind === "event", conflicts: [], entries: [{ sourceId: s.id, effect, quote: s.text }] });
@@ -89,6 +104,8 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
       // A structured status outranks the model's reading of the description.
       if (source.status && source.status !== "resolved" && (effect === "resolves" || effect === "info")) effect = effect === "resolves" ? "update" : "opens";
       if (source.status === "resolved" && effect !== "resolves") effect = "info";
+      // Prose has no status field: a reported problem stays open until a record says it was fixed.
+      if (source.kind === "prose" && effect === "info" && ["safety", "access", "maintenance", "complaint"].includes(thread.category)) effect = "opens";
       // Closing a thread needs real evidence.
       if (effect === "resolves" && (!verbatim || INJECTION.test(source.text))) effect = "update";
       entries.push({ source, effect, quote: verbatim ? e.quote : source.text });
@@ -125,10 +142,12 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     }
 
     const flags = cited.flatMap((s) => sourceFlags(s, sources, offset));
-    for (const c of thread.conflicts) {
-      const refs = c.sourceIds.map((id) => byId.get(id)).filter((s): s is Source => !!s);
-      if (refs.length && unsupportedNumbers(c.note, refs).length === 0) flags.push(c.note);
-    }
+    const notes = thread.conflicts
+      .filter((c) => {
+        const refs = c.sourceIds.map((id) => byId.get(id)).filter((s): s is Source => !!s);
+        return refs.length > 0 && unsupportedNumbers(c.note, refs).length === 0;
+      })
+      .map((c) => c.note);
 
     const latest = entries[entries.length - 1];
     const room = latest.source.room;
@@ -149,7 +168,7 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
 
     items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)],
-      textOrigin, latest: { sourceId: latest.source.id, quote: latest.quote } });
+      textOrigin, notes: [...new Set(notes)], latest: { sourceId: latest.source.id, quote: latest.quote } });
     decisions.push({ refs: cited.map((s) => s.id), state, priority, reason });
   }
 

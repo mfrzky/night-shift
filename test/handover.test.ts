@@ -72,8 +72,16 @@ test("model failure is a 503, not an empty handover; bad JSON is a 400", async (
 test("a summary the auditor rejects, or cannot check, is replaced by the source text", async () => {
   const open = fake([thread([["evt_1", "opens", "Leak near room 101."]], "Room 101 flooded.")]);
   const quoted = 'Room 101: "Leak near room 101."';
-  assert.equal((await call(open, [leak], "2026-05-29", "", async (c) => [c[0].index])).body.items[0].text, quoted);
+  assert.equal((await call(open, [leak], "2026-05-29", "", async (c) => [{ index: c[0].index, unsupported: "flooded" }])).body.items[0].text, quoted);
   const down = await call(open, [leak], "2026-05-29", "", async () => { throw new GenerationError("down"); });
   assert.equal(down.body.items[0].text, quoted);
   assert.ok(down.body.warnings.some((w: string) => w.includes("could not be checked")));
+});
+
+test("a conflict note reaches the manager only if the auditor accepts it", async () => {
+  const noted = fake([{ ...thread([["evt_1", "opens", "Leak near room 101."]]), conflicts: [{ note: "Room 101 has no approval.", sourceIds: ["evt_1"] }] }]);
+  const flagged = (body: any) => body.items[0].flags.some((f: string) => f.includes("no approval"));
+  assert.ok(flagged((await call(noted, [leak])).body));
+  const refuse: Verifier = async (claims) => claims.map((c) => ({ index: c.index, unsupported: "x" }));
+  assert.ok(!flagged((await call(noted, [leak], "2026-05-29", "", refuse)).body));
 });

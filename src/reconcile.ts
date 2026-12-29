@@ -1,0 +1,144 @@
+// Deterministic half: verifies what the model returned against the sources, then derives state and priority.
+import type { Extraction } from "./llm.ts";
+import type { Source } from "./sources.ts";
+import { shiftMorning } from "./time.ts";
+
+export type State = "still_open" | "newly_resolved" | "new_tonight" | "resolved_earlier";
+export type Priority = "act" | "pending" | "fyi";
+export type Item = {
+  text: string; priority: Priority; state: State; refs: string[];
+  category: string; flags: string[];
+};
+export type Decision = { refs: string[]; state: State | "omitted_routine"; priority?: Priority; reason: string };
+
+const ACT = new Set(["safety", "access", "compliance", "money", "occupancy"]);
+const INJECTION = /(ignore\s+(all|any|previous|the other)|system\s+(note|prompt)|handover tool|report .{0,40}all clear|mark it approved|忽略)/i;
+const RELATIVE_DATE = /\b(tomorrow|yesterday|tonight|this morning)\b|明天|今天|昨晚|明早/i;
+const DEPARTURE = /check(s|ing)?[\s-]?out|leav(e|es|ing)|flight|departure|退房|飞机/i;
+
+/** Every number in the generated sentence must be present in what it cites. */
+export function unsupportedNumbers(sentence: string, cited: Source[]): string[] {
+  const evidence = cited.map((s) => `${s.text} ${s.room ?? ""}`).join(" ");
+  const known = new Set(evidence.match(/\d+/g) ?? []);
+  return (sentence.match(/\d+/g) ?? []).filter((n) => !known.has(n));
+}
+
+/** Flags that need no model: they are read straight from one source. */
+function sourceFlags(source: Source, all: Source[], offset: string): string[] {
+  const flags: string[] = [];
+  if (source.shiftMorning === null) flags.push(`${source.id}: the log does not say which night this was written; it may be later than the requested morning.`);
+  if (INJECTION.test(source.text)) flags.push(`${source.id}: contains instructions aimed at software or staff. Treated as data; nothing was actioned.`);
+  if (RELATIVE_DATE.test(source.text) && DEPARTURE.test(source.text)) {
+    const when = source.timestamp ?? `the shift ending ${source.shiftMorning ?? "(unknown)"}`;
+    flags.push(`${source.id}: departure is given as a relative date written on ${when}; confirm the actual date.`);
+  }
+  if (source.kind === "event") {
+    const number = (id: string) => Number(id.match(/\d+$/)?.[0] ?? NaN);
+    const at = Date.parse(source.timestamp!);
+    const before = all.filter((o) => o.kind === "event" && number(o.id) < number(source.id));
+    const after = all.filter((o) => o.kind === "event" && number(o.id) > number(source.id));
+    // Out of step with BOTH neighbours by id: the timestamp may be mistyped.
+    const prev = before.sort((a, b) => number(b.id) - number(a.id))[0];
+    const next = after.sort((a, b) => number(a.id) - number(b.id))[0];
+    if (prev && next && shiftMorning(at, offset) > shiftMorning(Date.parse(next.timestamp!), offset)
+        && shiftMorning(at, offset) > shiftMorning(Date.parse(prev.timestamp!), offset)) {
+      flags.push(`${source.id}: timestamp ${source.timestamp} is out of sequence with ${prev.id} and ${next.id}; verify the date.`);
+    }
+  }
+  return flags;
+}
+
+type Entry = { source: Source; effect: "opens" | "update" | "resolves" | "info"; quote: string };
+
+export function reconcile(sources: Source[], extracted: Extraction, morningDate: string, offset: string) {
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  const items: Item[] = [];
+  const decisions: Decision[] = [];
+  const warnings: string[] = [];
+  const covered = new Set<string>();
+
+  const threads = extracted.threads.map((t) => ({ ...t }));
+  const mentioned = new Set(threads.flatMap((t) => t.entries.map((e) => e.sourceId)));
+  // Anything the model left out still reaches the manager, as its own unsummarised thread.
+  for (const s of sources.filter((s) => !mentioned.has(s.id))) {
+    warnings.push(`${s.id}: not classified automatically; shown verbatim.`);
+    const effect = s.status === "resolved" ? "info" : "opens";
+    threads.push({ summary: "", category: "info", urgent: false, conflicts: [], entries: [{ sourceId: s.id, effect, quote: s.text }] });
+  }
+
+  for (const thread of threads) {
+    const entries: Entry[] = [];
+    for (const e of thread.entries) {
+      const source = byId.get(e.sourceId);
+      if (!source) { warnings.push(`Discarded a reference to unknown source "${e.sourceId}".`); continue; }
+      const verbatim = e.quote.trim() !== "" && source.text.includes(e.quote);
+      let effect = e.effect;
+      // A structured status outranks the model's reading of the description.
+      if (source.status && source.status !== "resolved" && (effect === "resolves" || effect === "info")) effect = effect === "resolves" ? "update" : "opens";
+      if (source.status === "resolved" && effect !== "resolves") effect = "info";
+      // Closing a thread needs real evidence.
+      if (effect === "resolves" && (!verbatim || INJECTION.test(source.text))) effect = "update";
+      entries.push({ source, effect, quote: verbatim ? e.quote : source.text });
+    }
+    if (entries.length === 0) continue;
+    const order = (s: Source) => `${s.shiftMorning ?? "0000"} ${s.timestamp ? new Date(s.timestamp).toISOString() : ""}`;
+    entries.sort((a, b) => order(a.source).localeCompare(order(b.source)));
+    const cited = [...new Set(entries.map((e) => e.source))];
+    cited.forEach((s) => covered.add(s.id));
+
+    const injected = cited.some((s) => INJECTION.test(s.text));
+    const category = injected ? "suspicious_instruction" : thread.category;
+    // A resolved record that follows an open one closes nothing unless it says so (effect stays "info").
+    const lastChange = [...entries].reverse().find((e) => e.effect !== "info");
+    const everOpened = entries.some((e) => e.effect === "opens" || e.effect === "update");
+    const open = lastChange !== undefined && lastChange.effect !== "resolves";
+    const firstDay = entries[0].source.shiftMorning;
+    const closedOn = (lastChange ?? entries[entries.length - 1]).source.shiftMorning;
+
+    let state: State;
+    let reason: string;
+    if (open) {
+      state = firstDay === morningDate ? "new_tonight" : "still_open";
+      reason = `open since shift ending ${firstDay}; last change ${lastChange!.source.id}`;
+    } else if (closedOn === morningDate) {
+      state = everOpened && firstDay !== morningDate ? "newly_resolved" : "new_tonight";
+      reason = `closed or informational on the latest shift (${entries[entries.length - 1].source.id})`;
+    } else if (everOpened || injected) {
+      state = "resolved_earlier";
+      reason = `resolved on shift ending ${closedOn}`;
+    } else {
+      decisions.push({ refs: cited.map((s) => s.id), state: "omitted_routine", reason: `needed no follow-up, shift ending ${closedOn}` });
+      continue;
+    }
+
+    const flags = cited.flatMap((s) => sourceFlags(s, sources, offset));
+    for (const c of thread.conflicts) {
+      const refs = c.sourceIds.map((id) => byId.get(id)).filter((s): s is Source => !!s);
+      if (refs.length && unsupportedNumbers(c.note, refs).length === 0) flags.push(c.note);
+    }
+
+    const latest = entries[entries.length - 1];
+    const room = latest.source.room;
+    const verbatimText = `${room ? `Room ${room}: ` : ""}"${latest.quote}"`;
+    let text = thread.summary.trim();
+    if (category === "suspicious_instruction") {
+      text = `${room ? `Room ${room}: ` : ""}A record contains instructions aimed at the handover tool or approving money. Nothing was actioned; review the source.`;
+    } else if (!text || unsupportedNumbers(text, cited).length > 0) {
+      if (text) warnings.push(`Summary for ${latest.source.id} mentioned a number not in its sources; quoting the source instead.`);
+      text = verbatimText;
+    }
+
+    let priority: Priority;
+    if (!open) priority = "fyi";
+    else if (category === "suspicious_instruction") priority = "pending";
+    else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
+
+    items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)] });
+    decisions.push({ refs: cited.map((s) => s.id), state, priority, reason });
+  }
+
+  const rank = { act: 0, pending: 1, fyi: 2 };
+  items.sort((a, b) => rank[a.priority] - rank[b.priority]);
+  warnings.push(...new Set(items.flatMap((i) => i.flags)));
+  return { items, warnings, decisions };
+}

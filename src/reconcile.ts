@@ -23,6 +23,13 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   no_show: "money", maintenance: "maintenance", facilities: "maintenance", complaint: "complaint",
   early_checkout_request: "guest_request",
 };
+// Priority of a structured record comes from its type, so it does not change from run to run.
+// Unknown types and prose-only threads fall back to the model's category.
+const TYPE_PRIORITY: Record<string, "act" | "pending"> = {
+  incident: "act", compliance: "act", deposit_issue: "act", finance_note: "act", damage_report: "act",
+  no_show: "act", facilities: "act", early_checkout_request: "act",
+  maintenance: "pending", complaint: "pending", check_in_issue: "pending", guest_message: "pending",
+};
 const INJECTION = /(ignore\s+(all|any|previous|the other)|system\s+(note|prompt)|handover tool|report .{0,40}all clear|mark it approved|忽略)/i;
 const RELATIVE_DATE = /\b(tomorrow|yesterday|tonight|this morning)\b|明天|今天|昨晚|明早/i;
 const DEPARTURE = /check(s|ing)?[\s-]?out|leav(e|es|ing)|flight|departure|退房|飞机/i;
@@ -165,7 +172,11 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     let priority: Priority;
     if (!open) priority = "fyi";
     else if (category === "suspicious_instruction") priority = "pending";
-    else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
+    else {
+      const byType = cited.flatMap((s) => TYPE_PRIORITY[s.type ?? ""] ?? []);
+      if (byType.length) priority = byType.includes("act") ? "act" : "pending";
+      else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
+    }
 
     items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)],
       textOrigin, notes: [...new Set(notes)], latest: { sourceId: latest.source.id, quote: latest.quote } });

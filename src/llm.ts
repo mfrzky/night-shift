@@ -37,7 +37,7 @@ Group sources into threads. One thread is one real-world issue followed across n
 of record or the language changes (a no-show, the charge for it and a later dispute are ONE thread).
 Different problems for the same room are different threads. One source may belong to several threads when
 it mentions several things; a record about several rooms' passports belongs to one compliance thread.
-Every source must appear in at least one thread, routine ones included: check each id before answering.
+Every source must appear in at least one thread, routine ones included: check every id in requiredIds before answering.
 Something only assumed to be fine, a call that cut off, or equipment still misbehaving is unfinished: use "opens".
 Report as a conflict any record that cannot be true together with another, such as a new check-in to a room
 that other records show as occupied, or a system record that differs from what staff saw.
@@ -84,10 +84,13 @@ async function generateJson<T>(options: GeminiOptions, system: string, input: un
     generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema },
   });
   const { apiKey, models, timeoutMs } = options;
+  // No new attempt starts after this, so a caller is not kept waiting through every timeout.
+  const deadline = Date.now() + timeoutMs * 2;
   // Free-tier overload (503) is usually brief, so the whole chain is tried twice.
   for (const [round, model] of [0, 1].flatMap((r) => models.map((m) => [r, m] as const))) {
     if (round === 1 && model === models[0]) await new Promise((done) => setTimeout(done, 3_000));
     const started = Date.now();
+    if (started > deadline) break;
     try {
       const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
@@ -118,6 +121,7 @@ async function generateJson<T>(options: GeminiOptions, system: string, input: un
 
 export function geminiExtractor(options: GeminiOptions): Extractor {
   return (sources, onAttempt) => generateJson(options, SYSTEM_PROMPT, {
+    requiredIds: sources.map((s) => s.id),
     sources: sources.map((s) => ({
       id: s.id, shiftEndingMorning: s.shiftMorning, time: s.timestamp, room: s.room,
       guest: s.guest, type: s.type, status: s.status, text: s.text,

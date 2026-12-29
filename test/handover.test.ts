@@ -85,3 +85,9 @@ test("a conflict note reaches the manager only if the auditor accepts it", async
   const refuse: Verifier = async (claims) => claims.map((c) => ({ index: c.index, unsupported: "x" }));
   assert.ok(!flagged((await call(noted, [leak], "2026-05-29", "", refuse)).body));
 });
+
+test("priority of a structured record follows its type, not the model", async () => {
+  const incident = { ...event("evt_5", "2026-05-29T03:00:00+08:00", "pending", "Guest felt unwell."), type: "incident" };
+  const wrong = fake([{ ...thread([["evt_5", "opens", "Guest felt unwell."]]), category: "info" }]);
+  assert.equal((await call(wrong, [incident])).body.items[0].priority, "act");
+});

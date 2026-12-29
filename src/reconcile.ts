@@ -201,8 +201,8 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     }
 
     let priority: Priority;
-    if (!open) priority = "fyi";
-    else if (category === "suspicious_instruction") priority = "pending";
+    if (category === "suspicious_instruction") priority = "pending"; // always worth a human look
+    else if (!open) priority = "fyi";
     else {
       const byType = cited.flatMap((s) => TYPE_PRIORITY[s.type ?? ""] ?? []);
       if (byType.length) priority = byType.includes("act") ? "act" : "pending";

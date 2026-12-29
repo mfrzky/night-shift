@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import Fastify from "fastify";
 import { createHandoverService } from "./handover.ts";
-import { GenerationError, type Extractor } from "./llm.ts";
+import { GenerationError, type Extractor, type Verifier } from "./llm.ts";
 import { handoverRequest } from "./schema.ts";
 
 const file = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-export function buildApp(extract: Extractor, options: { logger?: boolean; perMinute?: number } = {}) {
+export function buildApp(extract: Extractor, verify: Verifier, options: { logger?: boolean; perMinute?: number } = {}) {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 200_000, trustProxy: "127.0.0.1" });
-  const generate = createHandoverService(extract);
+  const generate = createHandoverService(extract, verify);
   const perMinute = options.perMinute ?? 20;
   const hits = new Map<string, number[]>();
 

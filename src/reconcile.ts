@@ -8,13 +8,18 @@ export type Priority = "act" | "pending" | "fyi";
 export type Item = {
   text: string; priority: Priority; state: State; refs: string[];
   category: string; flags: string[];
+  textOrigin: "summary" | "source";
+  latest: { sourceId: string; quote: string };
 };
 export type Decision = { refs: string[]; state: State | "omitted_routine"; priority?: Priority; reason: string };
 
 const ACT = new Set(["safety", "access", "compliance", "money", "occupancy"]);
+const CATEGORY_ORDER = ["safety", "access", "compliance", "money", "occupancy", "maintenance", "guest_request", "complaint", "suspicious_instruction", "info"];
 const INJECTION = /(ignore\s+(all|any|previous|the other)|system\s+(note|prompt)|handover tool|report .{0,40}all clear|mark it approved|忽略)/i;
 const RELATIVE_DATE = /\b(tomorrow|yesterday|tonight|this morning)\b|明天|今天|昨晚|明早/i;
 const DEPARTURE = /check(s|ing)?[\s-]?out|leav(e|es|ing)|flight|departure|退房|飞机/i;
+
+export const verbatim = (room: string | null, quote: string) => `${room ? `Room ${room}: ` : ""}"${quote}"`;
 
 /** Every number in the generated sentence must be present in what it cites. */
 export function unsupportedNumbers(sentence: string, cited: Source[]): string[] {
@@ -119,13 +124,15 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
 
     const latest = entries[entries.length - 1];
     const room = latest.source.room;
-    const verbatimText = `${room ? `Room ${room}: ` : ""}"${latest.quote}"`;
+    const verbatimText = verbatim(room, latest.quote);
+    let textOrigin: Item["textOrigin"] = "summary";
     let text = thread.summary.trim();
     if (category === "suspicious_instruction") {
       text = `${room ? `Room ${room}: ` : ""}A record contains instructions aimed at the handover tool or approving money. Nothing was actioned; review the source.`;
     } else if (!text || unsupportedNumbers(text, cited).length > 0) {
       if (text) warnings.push(`Summary for ${latest.source.id} mentioned a number not in its sources; quoting the source instead.`);
       text = verbatimText;
+      textOrigin = "source";
     }
 
     let priority: Priority;
@@ -133,12 +140,13 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     else if (category === "suspicious_instruction") priority = "pending";
     else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
 
-    items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)] });
+    items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)],
+      textOrigin, latest: { sourceId: latest.source.id, quote: latest.quote } });
     decisions.push({ refs: cited.map((s) => s.id), state, priority, reason });
   }
 
   const rank = { act: 0, pending: 1, fyi: 2 };
-  items.sort((a, b) => rank[a.priority] - rank[b.priority]);
+  items.sort((a, b) => rank[a.priority] - rank[b.priority] || CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
   warnings.push(...new Set(items.flatMap((i) => i.flags)));
   return { items, warnings, decisions };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildApp } from "../src/app.ts";
-import { GenerationError, type Extraction, type Extractor } from "../src/llm.ts";
+import { GenerationError, type Extraction, type Extractor, type Verifier } from "../src/llm.ts";
 
 const hotel = { id: "h", name: "H", timezone: "+08:00" };
 const event = (id: string, timestamp: string, status: string, description: string, room = "101") =>
@@ -13,8 +13,10 @@ const fake = (threads: Extraction["threads"]): Extractor => async () => ({ data:
 const thread = (entries: [string, "opens" | "resolves" | "info", string][], summary = "Room 101 leak.") =>
   ({ summary, category: "maintenance" as const, urgent: false, conflicts: [], entries: entries.map(([sourceId, effect, quote]) => ({ sourceId, effect, quote })) });
 
-async function call(extract: Extractor, events: unknown[], morningDate = "2026-05-29", proseText = "") {
-  const app = buildApp(extract);
+const agree: Verifier = async () => [];
+
+async function call(extract: Extractor, events: unknown[], morningDate = "2026-05-29", proseText = "", verify = agree) {
+  const app = buildApp(extract, verify);
   const response = await app.inject({ method: "POST", url: "/handover", payload: { hotel, events, proseText, morningDate } });
   return { status: response.statusCode, body: response.json() };
 }
@@ -62,7 +64,16 @@ test("model failure is a 503, not an empty handover; bad JSON is a 400", async (
   const failed = await call(async () => { throw new GenerationError("down"); }, [leak]);
   assert.equal(failed.status, 503);
   assert.equal(failed.body.items, undefined);
-  const app = buildApp(fake([]));
+  const app = buildApp(fake([]), agree);
   const bad = await app.inject({ method: "POST", url: "/handover", headers: { "content-type": "application/json" }, payload: "{nope" });
   assert.equal(bad.statusCode, 400);
+});
+
+test("a summary the auditor rejects, or cannot check, is replaced by the source text", async () => {
+  const open = fake([thread([["evt_1", "opens", "Leak near room 101."]], "Room 101 flooded.")]);
+  const quoted = 'Room 101: "Leak near room 101."';
+  assert.equal((await call(open, [leak], "2026-05-29", "", async (c) => [c[0].index])).body.items[0].text, quoted);
+  const down = await call(open, [leak], "2026-05-29", "", async () => { throw new GenerationError("down"); });
+  assert.equal(down.body.items[0].text, quoted);
+  assert.ok(down.body.warnings.some((w: string) => w.includes("could not be checked")));
 });

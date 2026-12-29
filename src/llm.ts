@@ -144,14 +144,31 @@ meaning (a different physical state, cause, outcome, person or time; "not done" 
 turned into a fact). Words that only sound similar do not count as support. Translation and shortening are fine.
 Then set "supported" to true only if "unsupported" is empty.`;
 
+// Used only when a source is in a non-Latin script. Without it the auditor refused correct translations; asking for it
+// on English sources made the fallback model accept a known mistake, so those keep the plain prompt.
+const TRANSLATE_FIRST = `${VERIFY_PROMPT}
+Some sources are not in English: first write in "english" a complete, literal English translation of them, then compare
+the summary with that translation. A word that correctly translates a source is supported.`;
+const NON_LATIN = /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
+
 const verdicts = z.object({ results: z.array(z.object({ index: z.number(), unsupported: z.string(), supported: z.boolean() })) });
 
 export function geminiVerifier(options: GeminiOptions): Verifier {
-  const responseSchema = obj({ results: arr(obj({ index: { type: "INTEGER" }, unsupported: str, supported: { type: "BOOLEAN" } })) });
-  return async (claims, onAttempt) => {
-    const { data } = await generateJson(options, VERIFY_PROMPT, { claims }, responseSchema, verdicts, onAttempt);
+  const audit = async (claims: Claim[], translate: boolean, onAttempt: (a: Attempt) => void): Promise<Rejection[]> => {
+    if (!claims.length) return [];
+    const english = translate ? { english: str } : {};
+    const responseSchema = obj({ results: arr(obj({ index: { type: "INTEGER" }, ...english, unsupported: str, supported: { type: "BOOLEAN" } })) });
+    const { data } = await generateJson(options, translate ? TRANSLATE_FIRST : VERIFY_PROMPT, { claims }, responseSchema, verdicts, onAttempt);
     // A claim the auditor skipped counts as unverified.
     return claims.filter((c) => !data.results.some((r) => r.index === c.index && r.supported))
       .map((c) => ({ index: c.index, unsupported: data.results.find((r) => r.index === c.index)?.unsupported ?? "not audited" }));
+  };
+  return async (claims, onAttempt) => {
+    const foreign = (c: Claim) => c.sources.some((source) => NON_LATIN.test(source));
+    const results = await Promise.all([
+      audit(claims.filter((c) => !foreign(c)), false, onAttempt),
+      audit(claims.filter(foreign), true, onAttempt),
+    ]);
+    return results.flat().sort((a, b) => a.index - b.index);
   };
 }

@@ -42,28 +42,35 @@ function sourceBlock(id: string, source: Source) {
   return wrap;
 }
 
-function itemNode(item: Item, sources: Record<string, Source>) {
-  const body = el("div", undefined, "body");
-  const tags = el("ul", undefined, "tags");
-  const origin = item.textOrigin === "summary" ? "Automatic summary" : "Original wording";
-  tags.append(...[STATES[item.state] ?? item.state, origin].map((t) => el("li", t)));
-  body.append(el("p", item.text, "text"), tags);
-  if (item.textOrigin === "summary") {
-    body.append(el("p", `Latest note (${sourceLabel(item.latest.sourceId, sources[item.latest.sourceId])}): ${item.latest.quote}`, "latest"));
-  }
-  body.append(...item.flags.map((flag) => el("p", plainMessage(flag, sources), "flag")));
+function itemRow(item: Item, sources: Record<string, Source>) {
+  const what = el("td");
+  what.append(el("p", item.text, "text"), ...item.flags.map((flag) => el("p", plainMessage(flag, sources), "flag")));
   const details = el("details");
-  details.append(el("summary", `See original notes (${item.refs.length})`), ...item.refs.map((id) => sourceBlock(id, sources[id])));
-  body.append(details);
-  const li = el("li", undefined, `item ${item.priority}`);
-  li.append(roomTag(item.text), body);
-  return li;
+  details.append(el("summary", `See original notes (${item.refs.length})`));
+  if (item.textOrigin === "summary") {
+    details.append(el("p", `Latest note (${sourceLabel(item.latest.sourceId, sources[item.latest.sourceId])}): ${item.latest.quote}`, "latest"));
+  }
+  details.append(...item.refs.map((id) => sourceBlock(id, sources[id])));
+  what.append(details);
+  const room = el("td");
+  room.append(roomTag(item.text));
+  const status = el("td");
+  status.append(el("strong", STATES[item.state] ?? item.state), el("small", item.textOrigin === "summary" ? "Automatic summary" : "Original wording"));
+  const row = el("tr", undefined, item.priority);
+  row.append(room, what, status);
+  return row;
 }
 
 function itemList(items: Item[], sources: Record<string, Source>) {
-  const list = el("ul", undefined, "items");
-  list.append(...items.map((i) => itemNode(i, sources)));
-  return list;
+  const head = el("tr");
+  head.append(...["Room", "What happened", "Status"].map((title) => el("th", title)));
+  const thead = el("thead");
+  thead.append(head);
+  const body = el("tbody");
+  body.append(...items.map((i) => itemRow(i, sources)));
+  const table = el("table", undefined, "tasks");
+  table.append(thead, body);
+  return table;
 }
 
 function grouped(items: Item[], sources: Record<string, Source>) {

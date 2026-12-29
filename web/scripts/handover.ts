@@ -1,7 +1,6 @@
 // Every value from the server or the input is placed with textContent, never as HTML.
-import { buildInput } from "./input.ts";
+import { plainMessage, sourceLabel, type Source } from "./plain.ts";
 
-type Source = { text: string; timestamp: string | null; shiftMorning: string | null };
 type Item = {
   text: string; priority: "act" | "pending" | "fyi"; state: string; refs: string[]; category: string;
   flags: string[]; textOrigin: string; latest: { sourceId: string; quote: string };
@@ -30,22 +29,21 @@ function roomTag(text: string) {
 }
 
 function sourceBlock(id: string, source: Source) {
-  const when = source.timestamp ?? `log for the shift ending ${source.shiftMorning ?? "(undated)"}`;
   const wrap = el("div", undefined, "source");
-  wrap.append(el("div", `${id}, ${when}`), el("blockquote", source.text));
+  wrap.append(el("div", sourceLabel(id, source)), el("blockquote", source.text));
   return wrap;
 }
 
 function itemNode(item: Item, sources: Record<string, Source>) {
   const body = el("div", undefined, "body");
   const tags = el("ul", undefined, "tags");
-  const origin = item.textOrigin === "summary" ? "Machine summary" : "Quoted from record";
-  tags.append(...[STATES[item.state] ?? item.state, item.category.replaceAll("_", " "), origin].map((t) => el("li", t)));
+  const origin = item.textOrigin === "summary" ? "Automatic summary" : "Original wording";
+  tags.append(...[STATES[item.state] ?? item.state, origin].map((t) => el("li", t)));
   body.append(el("p", item.text, "text"), tags);
-  if (item.textOrigin === "summary") body.append(el("p", `Latest record (${item.latest.sourceId}): ${item.latest.quote}`, "latest"));
-  body.append(...item.flags.map((flag) => el("p", flag, "flag")));
+  if (item.textOrigin === "summary") body.append(el("p", `Latest note (${sourceLabel(item.latest.sourceId, sources[item.latest.sourceId])}): ${item.latest.quote}`, "latest"));
+  body.append(...item.flags.map((flag) => el("p", plainMessage(flag, sources), "flag")));
   const details = el("details");
-  details.append(el("summary", `Original records (${item.refs.length})`), ...item.refs.map((id) => sourceBlock(id, sources[id])));
+  details.append(el("summary", `See original notes (${item.refs.length})`), ...item.refs.map((id) => sourceBlock(id, sources[id])));
   body.append(details);
   const li = el("li", undefined, `item ${item.priority}`);
   li.append(roomTag(item.text), body);
@@ -66,11 +64,12 @@ function render(data: Handover) {
     out.append(tally);
   }
   if (data.warnings.length) {
+    const messages = [...new Set(data.warnings.map((w) => plainMessage(w, data.sources)))];
     const box = el("details", undefined, "check");
-    box.open = data.warnings.length <= 6;
+    box.open = messages.length <= 6;
     const list = el("ul");
-    list.append(...data.warnings.map((w) => el("li", w)));
-    box.append(el("summary", `Check before acting (${data.warnings.length})`), list);
+    list.append(...messages.map((w) => el("li", w)));
+    box.append(el("summary", `Please check (${messages.length})`), list);
     out.append(box);
   }
   if (!data.items.length) out.append(el("p", "No items were produced. This is not an all-clear; read the warnings and check the feed."));
@@ -85,25 +84,17 @@ function render(data: Handover) {
   }
   if (data.noFollowUp?.length) {
     const details = el("details", undefined, "quiet");
-    details.append(el("summary", `Records needing no follow-up (${data.noFollowUp.length})`),
+    details.append(el("summary", `Notes that need no action (${data.noFollowUp.length})`),
       ...data.noFollowUp.map((id) => sourceBlock(id, data.sources[id])));
     out.append(details);
   }
 }
 
+
 async function fetchText(url: string) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(`Could not load the night's records (HTTP ${response.status})`);
   return response.text();
-}
-
-async function readInput() {
-  const eventsFile = $<HTMLInputElement>("events").files?.[0];
-  const logFile = $<HTMLInputElement>("log").files?.[0];
-  const sample = eventsFile || logFile
-    ? { events: "{}", log: "" }
-    : { events: await fetchText("/sample/events.json"), log: await fetchText("/sample/night-logs.md") };
-  return buildInput((await eventsFile?.text()) ?? null, (await logFile?.text()) ?? null, sample);
 }
 
 let running = false;
@@ -118,16 +109,17 @@ async function load() {
   status.className = "";
   status.textContent = "Reading the night's records. This can take up to a minute.";
   try {
-    const { notes, ...input } = await readInput();
+    const { hotel, events } = JSON.parse(await fetchText("/sample/events.json"));
+    const proseText = await fetchText("/sample/night-logs.md");
     const response = await fetch("/handover", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...input, morningDate: $<HTMLInputElement>("morning").value }),
+      body: JSON.stringify({ hotel, events, proseText, morningDate: $<HTMLInputElement>("morning").value }),
       signal: AbortSignal.timeout(180_000),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error([data.error ?? `HTTP ${response.status}`, ...(data.details ?? [])].join(" "));
-    render({ ...data, warnings: [...notes, ...data.warnings] });
+    render(data);
     status.textContent = "";
   } catch (error) {
     status.className = "error";

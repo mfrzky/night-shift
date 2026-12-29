@@ -1,6 +1,6 @@
 # Decisions
 
-Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39, Astro view deployed 14:45 (UTC+7). The code was written by an AI agent (Claude Code) under my
+Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39, then work on the browser view until 15:06 (UTC+7). The code was written by an AI agent (Claude Code) under my
 direction; I approved the plan before any code. Server preparation (Node, nginx, pm2, swap, firewall) was done
 before the timer started.
 
@@ -31,7 +31,8 @@ instead of by id, and words warnings plainly. Other data goes through the API, w
    open and started on this shift = `new_tonight`; closed on this shift = `newly_resolved`; closed before =
    `resolved_earlier`. Routine records that never needed follow-up are listed in `noFollowUp`, not as items.
 5. Priority of structured records comes from the event `type`; for prose it comes from the model's category
-   plus a few critical words (passport, flight, ambulance).
+   plus the model's "urgent" flag and a few critical words (passport, flight, ambulance). Those words were chosen
+   after seeing the sample data, so they are not evidence of how unseen data will behave.
 
 ## Grounding, and incomplete or contradictory input
 - Source text is cut out by code, so every excerpt is verbatim.
@@ -52,7 +53,7 @@ other languages were not checked by a native speaker.
 ## Model choice
 Gemini free tier, because I had no paid API credit. The plan was `gemini-3.8-flash` first. On the day it timed
 out (up to 120 s) and `3.6-flash` returned 503, so the chain is `gemini-3.5-flash-lite`, then
-`gemini-3.1-flash-lite`, tried twice. On the free tier Google may use prompts and responses to improve its
+`gemini-3.1-flash-lite`, with a second round if the first fails. On the free tier Google may use prompts and responses to improve its
 products and human reviewers may read them, so it is acceptable for this public sample only.
 
 ## Where AI helped most, and one claim I checked
@@ -67,7 +68,8 @@ sentence. After `e58790c` (list the unsupported words before the verdict) both l
 `rejected: [0]` and accepted the faithful sentence. That is one example, not a general proof.
 
 ## Verified, and how
-- `npm test` (16 tests) and `npm run typecheck`.
+- `npm test` (19 tests) and `npm run typecheck`. The tests cover the server and the page's text helpers, not the
+  rendering of the page, which was checked by hand in a browser.
 - Consistency on the deployed service at `68fc944`, four uncached runs each: 29 May 23/23 sources had the same
   priority and state; 30 May 27/33. The differences were supporting references, one passport item appearing
   twice in one run, and one line of chit-chat becoming `act` once.

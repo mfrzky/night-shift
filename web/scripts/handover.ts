@@ -23,6 +23,10 @@ const VIEWS = ["dashboard", "tasks", "rooms", "notes"] as const;
 
 let data: Handover | null = null;
 let filter: "all" | Item["priority"] = "all";
+// Logged records keep the room in a field of its own, not always in their text.
+let roomOf = new Map<string, string>();
+const noteTitle = (id: string, source: Source) =>
+  roomOf.has(id) ? `Room ${roomOf.get(id)}, ${sourceLabel(id, source)}` : sourceLabel(id, source);
 
 /** The number beside an item comes from its own text, so the tag never claims more than the line does. */
 function roomTag(text: string) {
@@ -34,7 +38,7 @@ function roomTag(text: string) {
 
 function sourceBlock(id: string, source: Source) {
   const wrap = el("div", undefined, "source");
-  wrap.append(el("div", sourceLabel(id, source)), el("blockquote", source.text));
+  wrap.append(el("div", noteTitle(id, source)), el("blockquote", source.text));
   return wrap;
 }
 
@@ -127,7 +131,7 @@ function notes(d: Handover) {
   const list = el("div", undefined, "notes");
   const fill = () => {
     const wanted = search.value.trim().toLowerCase();
-    const found = Object.entries(d.sources).filter(([id, s]) => `${sourceLabel(id, s)} ${s.text}`.toLowerCase().includes(wanted));
+    const found = Object.entries(d.sources).filter(([id, s]) => `${noteTitle(id, s)} ${s.text}`.toLowerCase().includes(wanted));
     list.replaceChildren(...found.map(([id, s]) => sourceBlock(id, s)));
     if (!found.length) list.append(el("p", "No notes match."));
   };
@@ -171,6 +175,7 @@ async function load() {
   try {
     const { hotel, events } = JSON.parse(await fetchText("/sample/events.json"));
     const proseText = await fetchText("/sample/night-logs.md");
+    roomOf = new Map((events as { id: string; room: string | null }[]).flatMap((e) => (e.room ? [[e.id, e.room]] : [])));
     const response = await fetch("/handover", {
       method: "POST",
       headers: { "content-type": "application/json" },

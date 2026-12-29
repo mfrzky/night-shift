@@ -59,6 +59,10 @@ input[type="search"] { width: 100%; margin-top: 1.5rem; }
   .tasks td:nth-child(3) { width: auto; grid-column: 2; padding-top: 0; }
   .tasks td:nth-child(3) strong { display: inline; margin-right: .5rem; }
 }
+.loading { height: .5rem; margin-top: .75rem; background: var(--line); border-radius: 1rem; overflow: hidden; }
+.loading::before { content: ""; display: block; width: 35%; height: 100%; background: var(--night); border-radius: 1rem; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .loading::before { width: 100%; opacity: .5; animation: none; } }
 [hidden] { display: none !important; }
 
 #status:not(:empty) { margin: 1.5rem 0; padding: 1rem 1.25rem; background: var(--surface); border-radius: .5rem; }

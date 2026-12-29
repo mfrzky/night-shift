@@ -208,7 +208,13 @@ async function load() {
   data = null;
   show(); // never leave another morning's handover on screen
   status.className = "";
-  status.textContent = "Reading the night's records. This can take up to a minute.";
+  const started = Date.now();
+  const tick = () => {
+    status.textContent = `Reading the night's records. This can take up to a minute. ${Math.round((Date.now() - started) / 1000)} seconds so far.`;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  $("loading").hidden = false;
   try {
     const { hotel, events } = JSON.parse(await fetchText("/sample/events.json"));
     const proseText = await fetchText("/sample/night-logs.md");
@@ -222,13 +228,17 @@ async function load() {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error([body.error ?? `HTTP ${response.status}`, ...(body.details ?? [])].join(" "));
     data = body as Handover;
+    clearInterval(timer);
     status.textContent = "";
     show();
   } catch (error) {
+    clearInterval(timer);
     status.className = "error";
     status.textContent = `Failed: ${(error as Error).message}`;
     $("retry").hidden = false;
   } finally {
+    clearInterval(timer);
+    $("loading").hidden = true;
     running = false;
     go.disabled = false;
   }

@@ -1,6 +1,6 @@
 # Decisions
 
-Built on 29 Dec 2026, starting 14:07 (UTC+7). The code was written by an AI agent (Claude Code) under my
+Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39 (UTC+7). The code was written by an AI agent (Claude Code) under my
 direction; I approved the plan before any code. Server preparation (Node, nginx, pm2, swap, firewall) was done
 before the timer started.
 

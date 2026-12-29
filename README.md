@@ -15,10 +15,11 @@ A request usually takes 10-30 s (free model tier); an identical repeat is served
 
 ## Run locally
 
-Node 22.18 or newer (the server runs 24). No build step.
+Node 22.18 or newer (the server runs 24). The server code runs without a build; the page is built by Astro.
 
 ```sh
 npm ci
+npm run build                  # page: web/ -> dist/
 GEMINI_API_KEY=... npm start   # http://127.0.0.1:3000
 npm test                       # no key or network needed
 npm run typecheck

@@ -1,15 +1,17 @@
 # Decisions
 
-Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39 (UTC+7). The code was written by an AI agent (Claude Code) under my
+Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39, Astro view deployed 14:45 (UTC+7). The code was written by an AI agent (Claude Code) under my
 direction; I approved the plan before any code. Server preparation (Node, nginx, pm2, swap, firewall) was done
 before the timer started.
 
 ## What was built, and what was skipped
-Built: the endpoint, both input formats, cross-night reconciliation, a plain HTML/JS view with source evidence,
+Built: the endpoint, both input formats, cross-night reconciliation, a browser view with source evidence,
 loading/error/retry, structured logs, tests, deployment behind nginx with pm2.
 
 Skipped on purpose:
-- React and a build step: one page with three lists does not need them.
+- React: one page with three lists does not need it. The first view was plain HTML/JS with no build step. After the
+  core was done I had it rebuilt with Astro (static output, self-hosted fonts) to make it easier to scan. The
+  brief did not ask for this; the cost is a build step on deploy.
 - A database: each request carries the whole history, so the service is stateless apart from a small cache.
 - Authentication and HTTPS: not asked for. Required before any real guest data.
 - A local model: the server has 1 GB of RAM.

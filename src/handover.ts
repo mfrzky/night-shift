@@ -74,7 +74,7 @@ export function createHandoverService(extract: Extractor, verify: Verifier, cach
       sources: Object.fromEntries(sources.map((s) =>
         [s.id, { text: s.text, kind: s.kind, shiftMorning: s.shiftMorning, timestamp: s.timestamp }])),
     };
-    if (!verified || warnings.some((w) => w.includes("not classified"))) return result; // do not freeze a degraded answer
+    if (!verified) return result; // do not freeze a degraded answer
     cache.set(key, result);
     if (cache.size > cacheSize) cache.delete(cache.keys().next().value!);
     return result;

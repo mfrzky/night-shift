@@ -100,11 +100,13 @@ async function generateJson<T>(options: GeminiOptions, system: string, input: un
       if (candidate?.finishReason !== "STOP") throw new Error(`finishReason ${candidate?.finishReason}`);
       const text = candidate.content.parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
       const data = schema.parse(JSON.parse(text));
-      const gaps = missing(data);
+      // One or two skipped records are shown verbatim anyway; only a badly incomplete answer is worth another call.
+      const skipped = missing(data);
+      const gaps = skipped > 2 ? skipped : 0;
       onAttempt({ model, ms: Date.now() - started, ok: gaps === 0, ...(gaps ? { error: `skipped ${gaps} sources` } : {}) });
       if (gaps === 0) return { data, model };
       if (!best || gaps < best.gaps) best = { data, model, gaps };
-      if (++incomplete === 3) break;
+      if (++incomplete === 2) break;
     } catch (error) {
       onAttempt({ model, ms: Date.now() - started, ok: false, error: String(error).slice(0, 300) });
     }

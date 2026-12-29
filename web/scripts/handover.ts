@@ -123,21 +123,51 @@ function rooms(d: Handover) {
     .flatMap(([room, items]) => [el("h2", /^\d/.test(room) ? `Room ${room}` : room), itemList(items, d.sources)]);
 }
 
+const PER_PAGE = 10;
+
 function notes(d: Handover) {
   const search = el("input");
   search.type = "search";
   search.placeholder = "Search the notes, for example 309";
   search.setAttribute("aria-label", "Search the notes");
-  const list = el("div", undefined, "notes");
+  const body = el("tbody");
+  const table = el("table", undefined, "notes");
+  const head = el("tr");
+  head.append(...["When", "Room", "Note (click to read it all)"].map((title) => el("th", title)));
+  const thead = el("thead");
+  thead.append(head);
+  table.append(thead, body);
+  const previous = el("button", "Previous");
+  const next = el("button", "Next");
+  previous.type = next.type = "button";
+  const position = el("span");
+  const pager = el("div", undefined, "pager");
+  pager.append(previous, position, next);
+
+  let page = 0;
   const fill = () => {
     const wanted = search.value.trim().toLowerCase();
     const found = Object.entries(d.sources).filter(([id, s]) => `${noteTitle(id, s)} ${s.text}`.toLowerCase().includes(wanted));
-    list.replaceChildren(...found.map(([id, s]) => sourceBlock(id, s)));
-    if (!found.length) list.append(el("p", "No notes match."));
+    const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
+    page = Math.min(page, pages - 1);
+    body.replaceChildren(...found.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(([id, s]) => {
+      const note = el("details");
+      note.append(el("summary", s.text));
+      const cell = el("td");
+      cell.append(note);
+      const row = el("tr");
+      row.append(el("td", sourceLabel(id, s)), el("td", roomOf.get(id) ?? (roomsIn(s.text).join(", ") || "-")), cell);
+      return row;
+    }));
+    position.textContent = found.length ? `Page ${page + 1} of ${pages} (${found.length} notes)` : "No notes match.";
+    previous.disabled = page === 0;
+    next.disabled = page >= pages - 1;
   };
-  search.addEventListener("input", fill);
+  search.addEventListener("input", () => { page = 0; fill(); });
+  previous.addEventListener("click", () => { page -= 1; fill(); });
+  next.addEventListener("click", () => { page += 1; fill(); });
   fill();
-  return [search, list];
+  return [search, table, pager];
 }
 
 /** Draws the view named in the address, from the handover already loaded. */

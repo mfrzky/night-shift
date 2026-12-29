@@ -75,7 +75,9 @@ export function geminiExtractor(apiKey: string, models: string[], timeoutMs: num
       contents: [{ role: "user", parts: [{ text: JSON.stringify({ sources: payload }) }] }],
       generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
     });
-    for (const model of models) {
+    // Free-tier overload (503) is usually brief, so the whole chain is tried twice.
+    for (const [round, model] of [0, 1].flatMap((r) => models.map((m) => [r, m] as const))) {
+      if (round === 1 && model === models[0]) await new Promise((done) => setTimeout(done, 3_000));
       const started = Date.now();
       try {
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {

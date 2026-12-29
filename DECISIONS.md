@@ -57,8 +57,9 @@ out (up to 120 s) and `3.6-flash` returned 503, so the chain is `gemini-3.5-flas
 products and human reviewers may read them, so it is acceptable for this public sample only.
 
 ## Where AI helped most, and one claim I checked
-Most useful: going from the data to a list of traps (the Chinese safe entry, the no-show that changes twice,
-the planted instruction) and writing tests alongside the code.
+Most useful: speed, and understanding the data. I had a service running on the server, with tests and deployment, in a
+short time. The AI also showed me the traps in the data, such as the record written in Chinese and the record that
+tries to give instructions to the system.
 
 Checked claim: the first live run (commit `d7d0379`) summarised room 205 as "room found vacant and **bed
 unmade**". The record in `data/night-logs.md` says "bed clearly **not slept in**". The number check could not
@@ -101,6 +102,4 @@ sentence. After `e58790c` (list the unsupported words before the verdict) both l
 4. HTTPS, authentication, log rotation, a non-root service user, alerting on 503 rate and rejected claims.
 
 ## One surprise
-The hardest failures were not invented facts but quiet merging and skipping: one model put unrelated rooms into
-a single "resolved" thread, and left out a third of the records on another run. Both needed guards in code; prompt
-wording did not fix them.
+The same data could give a slightly different answer each time it was run.

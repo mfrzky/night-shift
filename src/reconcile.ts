@@ -15,6 +15,12 @@ export type Decision = { refs: string[]; state: State | "omitted_routine"; prior
 
 const ACT = new Set(["safety", "access", "compliance", "money", "occupancy"]);
 const CATEGORY_ORDER = ["safety", "access", "compliance", "money", "occupancy", "maintenance", "guest_request", "complaint", "suspicious_instruction", "info"];
+// Used only when the model skipped a record, so an open incident cannot sink to the bottom.
+const CATEGORY_BY_TYPE: Record<string, string> = {
+  incident: "safety", compliance: "compliance", deposit_issue: "money", finance_note: "money", damage_report: "money",
+  no_show: "money", maintenance: "maintenance", facilities: "maintenance", complaint: "complaint",
+  early_checkout_request: "guest_request",
+};
 const INJECTION = /(ignore\s+(all|any|previous|the other)|system\s+(note|prompt)|handover tool|report .{0,40}all clear|mark it approved|忽略)/i;
 const RELATIVE_DATE = /\b(tomorrow|yesterday|tonight|this morning)\b|明天|今天|昨晚|明早/i;
 const DEPARTURE = /check(s|ing)?[\s-]?out|leav(e|es|ing)|flight|departure|退房|飞机/i;
@@ -68,7 +74,9 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
   for (const s of sources.filter((s) => !mentioned.has(s.id))) {
     warnings.push(`${s.id}: not classified automatically; shown verbatim.`);
     const effect = s.status === "resolved" ? "info" : "opens";
-    threads.push({ summary: "", category: "info", urgent: false, conflicts: [], entries: [{ sourceId: s.id, effect, quote: s.text }] });
+    const category = (CATEGORY_BY_TYPE[s.type ?? ""] ?? "info") as Extraction["threads"][number]["category"];
+    // A structured record still open after the model skipped it needs a human to look.
+    threads.push({ summary: "", category, urgent: s.kind === "event", conflicts: [], entries: [{ sourceId: s.id, effect, quote: s.text }] });
   }
 
   for (const thread of threads) {

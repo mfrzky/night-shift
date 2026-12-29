@@ -1,4 +1,6 @@
 // Every value from the server or the input is placed with textContent, never as HTML.
+import { buildInput } from "./input.ts";
+
 type Source = { text: string; timestamp: string | null; shiftMorning: string | null };
 type Item = {
   text: string; priority: "act" | "pending" | "fyi"; state: string; refs: string[]; category: string;
@@ -89,12 +91,19 @@ function render(data: Handover) {
   }
 }
 
-async function readInput(inputId: string, sampleUrl: string) {
-  const file = $<HTMLInputElement>(inputId).files?.[0];
-  if (file) return file.text();
-  const response = await fetch(sampleUrl);
+async function fetchText(url: string) {
+  const response = await fetch(url);
   if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status})`);
   return response.text();
+}
+
+async function readInput() {
+  const eventsFile = $<HTMLInputElement>("events").files?.[0];
+  const logFile = $<HTMLInputElement>("log").files?.[0];
+  const sample = eventsFile || logFile
+    ? { events: "{}", log: "" }
+    : { events: await fetchText("/sample/events.json"), log: await fetchText("/sample/night-logs.md") };
+  return buildInput((await eventsFile?.text()) ?? null, (await logFile?.text()) ?? null, sample);
 }
 
 let running = false;
@@ -109,18 +118,16 @@ async function load() {
   status.className = "";
   status.textContent = "Reading the night's records. This can take up to a minute.";
   try {
-    const events = JSON.parse(await readInput("events", "/sample/events.json"));
-    const hotel = events.hotel ?? { id: "lumen-sg", name: "Lumen Boutique Hotel", timezone: "+08:00" };
-    const proseText = await readInput("log", "/sample/night-logs.md");
+    const { notes, ...input } = await readInput();
     const response = await fetch("/handover", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ hotel, events: events.events ?? events, proseText, morningDate: $<HTMLInputElement>("morning").value }),
+      body: JSON.stringify({ ...input, morningDate: $<HTMLInputElement>("morning").value }),
       signal: AbortSignal.timeout(180_000),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error([data.error ?? `HTTP ${response.status}`, ...(data.details ?? [])].join(" "));
-    render(data);
+    render({ ...data, warnings: [...notes, ...data.warnings] });
     status.textContent = "";
   } catch (error) {
     status.className = "error";

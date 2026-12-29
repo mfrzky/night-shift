@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { extname } from "node:path";
 import Fastify from "fastify";
 import { createHandoverService } from "./handover.ts";
 import { GenerationError, type Extractor, type Verifier } from "./llm.ts";
 import { handoverRequest } from "./schema.ts";
-
-const file = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 export function buildApp(extract: Extractor, verify: Verifier, options: { logger?: boolean; perMinute?: number } = {}) {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 200_000, trustProxy: "127.0.0.1" });
@@ -12,14 +11,22 @@ export function buildApp(extract: Extractor, verify: Verifier, options: { logger
   const perMinute = options.perMinute ?? 20;
   const hits = new Map<string, number[]>();
 
-  const assets: Record<string, [string, string]> = {
-    "/": ["public/index.html", "text/html; charset=utf-8"],
-    "/app.js": ["public/app.js", "text/javascript; charset=utf-8"],
-    "/sample/events.json": ["data/events.json", "application/json; charset=utf-8"],
-    "/sample/night-logs.md": ["data/night-logs.md", "text/plain; charset=utf-8"],
+  // The page is built by Astro into dist/; only files that exist at start-up get a route.
+  const types: Record<string, string> = {
+    ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2",
   };
-  for (const [url, [path, type]] of Object.entries(assets)) {
-    app.get(url, (_req, reply) => reply.type(type).header("x-content-type-options", "nosniff").send(file(path)));
+  const dist = new URL("../dist/", import.meta.url);
+  const built = existsSync(dist) ? readdirSync(dist, { recursive: true, encoding: "utf8" }) : [];
+  const assets: [string, URL, string][] = built
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter((name) => extname(name) in types)
+    .map((name) => [name === "index.html" ? "/" : `/${name}`, new URL(name, dist), types[extname(name)]]);
+  assets.push(
+    ["/sample/events.json", new URL("../data/events.json", import.meta.url), "application/json; charset=utf-8"],
+    ["/sample/night-logs.md", new URL("../data/night-logs.md", import.meta.url), "text/plain; charset=utf-8"],
+  );
+  for (const [url, path, type] of assets) {
+    app.get(url, (_req, reply) => reply.type(type).header("x-content-type-options", "nosniff").send(readFileSync(path)));
   }
 
   app.post("/handover", async (req, reply) => {

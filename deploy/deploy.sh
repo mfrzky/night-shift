@@ -3,7 +3,8 @@
 set -euo pipefail
 cd /opt/night-shift
 git pull -q --ff-only
-npm ci --omit=dev --no-fund --no-audit --silent
+npm ci --no-fund --no-audit --silent
+ASTRO_TELEMETRY_DISABLED=1 npm run --silent build
 set -a; . /root/night-shift.env; set +a
 pm2 startOrRestart deploy/ecosystem.config.cjs --update-env >/dev/null
 pm2 save >/dev/null

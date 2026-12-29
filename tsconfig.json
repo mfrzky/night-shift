@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
-    "target": "es2023", "module": "nodenext", "strict": true, "noEmit": true,
+    "target": "es2023", "lib": ["es2023", "dom", "dom.iterable"], "module": "nodenext", "strict": true, "noEmit": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true,
     "types": ["node"], "skipLibCheck": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "web/scripts"]
 }

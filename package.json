@@ -8,14 +8,18 @@
   "scripts": {
     "start": "node src/main.ts",
     "test": "node --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "astro build"
   },
   "dependencies": {
     "fastify": "^5.12.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.2",
+    "@fontsource-variable/source-sans-3": "^6.0.1",
     "@types/node": "^26.6.12",
+    "astro": "^7.3.8",
     "typescript": "^7.1.2"
   }
 }

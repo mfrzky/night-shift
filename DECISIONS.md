@@ -1,6 +1,6 @@
 # Decisions
 
-Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39, then work on the browser view until 15:25 (UTC+7). The code was written by an AI agent (Claude Code) under my
+Built on 29 Dec 2026: started 14:07, first complete version pushed 14:39, then work on the browser view and the auditor until 15:47 (UTC+7). The code was written by an AI agent (Claude Code) under my
 direction; I approved the plan before any code. Server preparation (Node, nginx, pm2, swap, firewall) was done
 before the timer started.
 
@@ -68,17 +68,22 @@ sentence. After `e58790c` (list the unsupported words before the verdict) both l
 `rejected: [0]` and accepted the faithful sentence. That is one example, not a general proof.
 
 ## Verified, and how
-- `npm test` (19 tests) and `npm run typecheck`. The tests cover the server and the page's text helpers, not the
+- `npm test` (20 tests) and `npm run typecheck`. The tests cover the server and the page's text helpers, not the
   rendering of the page, which was checked by hand in a browser.
 - Consistency on the deployed service at `68fc944`, four uncached runs each: 29 May 23/23 sources had the same
   priority and state; 30 May 27/33. The differences were supporting references, one passport item appearing
   twice in one run, and one line of chit-chat becoming `act` once.
+- At `d2750e5`, four runs for 30 May: 29/31 sources had the same priority and state; both differences were one run
+  missing an item for two records. Both mornings returned 200.
 - An unseen request (`test/unseen-request.json`: other hotel, +07:00, Indonesian log, HTML, an instruction).
 - Malformed JSON and an impossible date return 400; empty input returns the warning.
 - In the browser: HTML in a record appears as text; a simulated 503 shows the error and Retry.
 - Services came back after killing pm2 and restarting its systemd unit. A full reboot was not tested.
 
 ## Known limits
+- A record written in Chinese may still reach the manager in Chinese: the writer model sometimes returns it
+  untranslated, or drops a word such as "tomorrow" and the auditor rightly refuses the summary, so the record is
+  quoted. The original is never lost, but it is slower to read.
 - Linking needs a 3-digit room number. Without one, a later "fixed" record will not close the earlier issue; it
   stays open, which is the safer mistake.
 - Prose nights are dated from `##` headings ("morning 28 May" or an ISO date). Other headings are flagged undated.

@@ -100,3 +100,12 @@ test("a resolved record about another room cannot close an open one", async () =
   assert.equal(open.state, "still_open");
   assert.deepEqual(open.refs, ["evt_5"]);
 });
+
+test("a locked-in passport is act, listed first, and an assumed fix stays open", async () => {
+  const prose = "## Night → morning 29 May\n\n- 208 safe will not open, passport inside.\n\n- Wifi complaint, I assume it sorted itself out.\n";
+  const extract: Extractor = async (sources) => ({ model: "fake", data: { threads: sources.map((s) =>
+    ({ ...thread([[s.id, "info", s.text]], ""), category: "info" as const })) } });
+  const { body } = await call(extract, [], "2026-05-29", prose);
+  assert.ok(body.items[0].text.includes("208"));
+  assert.equal(body.items.find((i: { text: string }) => i.text.includes("Wifi")).state, "new_tonight");
+});

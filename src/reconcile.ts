@@ -30,6 +30,9 @@ const TYPE_PRIORITY: Record<string, "act" | "pending"> = {
   no_show: "act", facilities: "act", early_checkout_request: "act",
   maintenance: "pending", complaint: "pending", check_in_issue: "pending", guest_message: "pending",
 };
+// Small safety nets in English, Chinese and Indonesian; see DECISIONS.md for their limits.
+const CRITICAL = /passport|护照|paspor|flight|飞机|penerbangan|ambulance|急救|ambulans/i;
+const UNCONFIRMED = /\b(i assume|assumed|not sure|unsure|couldn'?t|could not|didn'?t catch|never did)\b|不确定|不知道|tidak yakin|sepertinya/i;
 const INJECTION = /(ignore\s+(all|any|previous|the other)|system\s+(note|prompt)|handover tool|report .{0,40}all clear|mark it approved|忽略)/i;
 const RELATIVE_DATE = /\b(tomorrow|yesterday|tonight|this morning)\b|明天|今天|昨晚|明早/i;
 const DEPARTURE = /check(s|ing)?[\s-]?out|leav(e|es|ing)|flight|departure|退房|飞机/i;
@@ -144,6 +147,9 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
       if (source.status === "resolved" && effect !== "resolves") effect = "info";
       // Prose has no status field: a reported problem stays open until a record says it was fixed.
       if (source.kind === "prose" && effect === "info" && ["safety", "access", "maintenance", "complaint"].includes(thread.category)) effect = "opens";
+      // "I assume it sorted itself out" is not a resolution.
+      if (source.kind === "prose" && UNCONFIRMED.test(source.text) && effect !== "opens") effect = "opens";
+      if (source.kind === "prose" && CRITICAL.test(source.text) && effect === "info") effect = "opens";
       // Closing a thread needs real evidence.
       if (effect === "resolves" && (!verbatim || INJECTION.test(source.text))) effect = "update";
       entries.push({ source, effect, quote: verbatim ? e.quote : source.text });
@@ -187,6 +193,10 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
       })
       .map((c) => c.note);
 
+    for (const s of cited) {
+      if (open && s.kind === "prose" && UNCONFIRMED.test(s.text)) flags.push(`${s.id}: the writer did not confirm this; details or outcome are incomplete.`);
+    }
+
     const latest = entries[entries.length - 1];
     const room = latest.source.room;
     const verbatimText = verbatim(room, latest.quote);
@@ -206,7 +216,7 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     else {
       const byType = cited.flatMap((s) => TYPE_PRIORITY[s.type ?? ""] ?? []);
       if (byType.length) priority = byType.includes("act") ? "act" : "pending";
-      else priority = ACT.has(category) || thread.urgent ? "act" : "pending";
+      else priority = ACT.has(category) || thread.urgent || cited.some((s) => CRITICAL.test(s.text)) ? "act" : "pending";
     }
 
     items.push({ text, priority, state, refs: cited.map((s) => s.id), category, flags: [...new Set(flags)],
@@ -215,7 +225,9 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
   }
 
   const rank = { act: 0, pending: 1, fyi: 2 };
-  items.sort((a, b) => rank[a.priority] - rank[b.priority] || CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+  // Within a priority, open matters about people's safety or travel documents come first.
+  const critical = (i: Item) => (i.state !== "newly_resolved" && i.refs.some((id) => CRITICAL.test(byId.get(id)!.text)) ? 0 : 1);
+  items.sort((a, b) => rank[a.priority] - rank[b.priority] || critical(a) - critical(b) || CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
   warnings.push(...new Set(items.flatMap((i) => i.flags)));
   return { items, warnings, decisions };
 }

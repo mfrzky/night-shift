@@ -33,3 +33,8 @@ export function plainMessage(message: string, sources: Record<string, Source>): 
   }
   return text;
 }
+
+/** Three-digit room numbers named in a line, leaving out amounts and times. */
+export function roomsIn(text: string): string[] {
+  return [...new Set(text.match(/(?<!(?:SGD|S\$|\$|Rp)\s?)(?<![\d.:,])\d{3}(?!\d|[.:,]\d)/g) ?? [])];
+}

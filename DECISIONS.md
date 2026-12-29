@@ -16,7 +16,8 @@ Skipped on purpose:
 - Authentication and HTTPS: not asked for. Required before any real guest data.
 - A local model: the server has 1 GB of RAM.
 
-The page is for a hotel manager, not a developer: it shows the sample week only, names sources by time or night
+The page has four views over the same response (dashboard, all tasks, by room, night notes); the dashboard opens
+first and lists what needs action. It is for a hotel manager, not a developer: it shows the sample week only, names sources by time or night
 instead of by id, and words warnings plainly. Other data goes through the API, which still returns source ids.
 
 ## Reconciliation across nights

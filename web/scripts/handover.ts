@@ -1,8 +1,8 @@
 // Every value from the server or the input is placed with textContent, never as HTML.
-import { plainMessage, sourceLabel, type Source } from "./plain.ts";
+import { plainMessage, roomsIn, sourceLabel, type Source } from "./plain.ts";
 
 type Item = {
-  text: string; priority: "act" | "pending" | "fyi"; state: string; refs: string[]; category: string;
+  text: string; priority: "act" | "pending" | "fyi"; state: string; refs: string[];
   flags: string[]; textOrigin: string; latest: { sourceId: string; quote: string };
 };
 type Handover = { items: Item[]; sources: Record<string, Source>; warnings: string[]; noFollowUp: string[] };
@@ -19,10 +19,14 @@ const GROUPS = [["act", "Act now"], ["pending", "Pending"], ["fyi", "For informa
 const STATES: Record<string, string> = {
   still_open: "Still open", new_tonight: "New tonight", newly_resolved: "Resolved overnight", resolved_earlier: "Resolved earlier",
 };
+const VIEWS = ["dashboard", "tasks", "rooms", "notes"] as const;
 
-/** Room numbers shown beside an item come from its own text, so the tag never claims more than the line does. */
+let data: Handover | null = null;
+let filter: "all" | Item["priority"] = "all";
+
+/** The number beside an item comes from its own text, so the tag never claims more than the line does. */
 function roomTag(text: string) {
-  const rooms = [...new Set(text.match(/(?<!(?:SGD|S\$|\$|Rp)\s?)(?<![\d.:,])\d{3}(?!\d|[.:,]\d)/g) ?? [])];
+  const rooms = roomsIn(text);
   const tag = el("div", rooms[0] ?? "Hotel", "room");
   if (rooms.length > 1) tag.append(el("small", `+ ${rooms.length - 1} more`));
   return tag;
@@ -40,7 +44,9 @@ function itemNode(item: Item, sources: Record<string, Source>) {
   const origin = item.textOrigin === "summary" ? "Automatic summary" : "Original wording";
   tags.append(...[STATES[item.state] ?? item.state, origin].map((t) => el("li", t)));
   body.append(el("p", item.text, "text"), tags);
-  if (item.textOrigin === "summary") body.append(el("p", `Latest note (${sourceLabel(item.latest.sourceId, sources[item.latest.sourceId])}): ${item.latest.quote}`, "latest"));
+  if (item.textOrigin === "summary") {
+    body.append(el("p", `Latest note (${sourceLabel(item.latest.sourceId, sources[item.latest.sourceId])}): ${item.latest.quote}`, "latest"));
+  }
   body.append(...item.flags.map((flag) => el("p", plainMessage(flag, sources), "flag")));
   const details = el("details");
   details.append(el("summary", `See original notes (${item.refs.length})`), ...item.refs.map((id) => sourceBlock(id, sources[id])));
@@ -50,46 +56,99 @@ function itemNode(item: Item, sources: Record<string, Source>) {
   return li;
 }
 
-function render(data: Handover) {
-  const out = $("result");
-  out.replaceChildren();
-  if (data.items.length) {
-    const tally = el("nav", undefined, "tally");
-    for (const [priority, title] of GROUPS) {
-      const link = el("a", undefined, priority);
-      link.href = `#${priority}`;
-      link.append(el("strong", String(data.items.filter((i) => i.priority === priority).length)), el("span", title));
-      tally.append(link);
-    }
-    out.append(tally);
-  }
-  if (data.warnings.length) {
-    const messages = [...new Set(data.warnings.map((w) => plainMessage(w, data.sources)))];
-    const box = el("details", undefined, "check");
-    box.open = messages.length <= 6;
-    const list = el("ul");
-    list.append(...messages.map((w) => el("li", w)));
-    box.append(el("summary", `Please check (${messages.length})`), list);
-    out.append(box);
-  }
-  if (!data.items.length) out.append(el("p", "No items were produced. This is not an all-clear; read the warnings and check the feed."));
-  for (const [priority, title] of GROUPS) {
-    const items = data.items.filter((i) => i.priority === priority);
-    if (!items.length) continue;
-    const heading = el("h2", title);
-    heading.id = priority;
-    const list = el("ul", undefined, "items");
-    list.append(...items.map((i) => itemNode(i, data.sources)));
-    out.append(heading, list);
-  }
-  if (data.noFollowUp?.length) {
-    const details = el("details", undefined, "quiet");
-    details.append(el("summary", `Notes that need no action (${data.noFollowUp.length})`),
-      ...data.noFollowUp.map((id) => sourceBlock(id, data.sources[id])));
-    out.append(details);
-  }
+function itemList(items: Item[], sources: Record<string, Source>) {
+  const list = el("ul", undefined, "items");
+  list.append(...items.map((i) => itemNode(i, sources)));
+  return list;
 }
 
+function grouped(items: Item[], sources: Record<string, Source>) {
+  return GROUPS.flatMap(([priority, title]) => {
+    const matching = items.filter((i) => i.priority === priority);
+    return matching.length ? [el("h2", title), itemList(matching, sources)] : [];
+  });
+}
+
+function warningBox({ warnings, sources }: Handover) {
+  const messages = [...new Set(warnings.map((w) => plainMessage(w, sources)))];
+  if (!messages.length) return [];
+  const box = el("details", undefined, "check");
+  box.open = messages.length <= 6;
+  const list = el("ul");
+  list.append(...messages.map((w) => el("li", w)));
+  box.append(el("summary", `Please check (${messages.length})`), list);
+  return [box];
+}
+
+function dashboard(d: Handover) {
+  const tally = el("div", undefined, "tally");
+  for (const [priority, title] of GROUPS) {
+    const card = el("a", undefined, priority);
+    card.href = "#tasks";
+    card.addEventListener("click", () => { filter = priority; });
+    card.append(el("strong", String(d.items.filter((i) => i.priority === priority).length)), el("span", title));
+    tally.append(card);
+  }
+  const changes = el("p", ["new_tonight", "still_open", "newly_resolved"]
+    .map((state) => `${STATES[state]}: ${d.items.filter((i) => i.state === state).length}`).join(". "), "changes");
+  const urgent = d.items.filter((i) => i.priority === "act");
+  return [tally, changes, ...warningBox(d), el("h2", "Do these first"),
+    urgent.length ? itemList(urgent, d.sources) : el("p", "Nothing is marked for action. Check the other tasks and warnings.")];
+}
+
+function tasks(d: Handover) {
+  const bar = el("div", undefined, "filters");
+  for (const [value, title] of [["all", "All"], ...GROUPS] as const) {
+    const button = el("button", title);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(filter === value));
+    button.addEventListener("click", () => { filter = value; show(); });
+    bar.append(button);
+  }
+  const shown = d.items.filter((i) => filter === "all" || i.priority === filter);
+  return [bar, ...(shown.length ? grouped(shown, d.sources) : [el("p", "No tasks in this group.")])];
+}
+
+function rooms(d: Handover) {
+  const byRoom = new Map<string, Item[]>();
+  for (const item of d.items) {
+    const named = roomsIn(item.text);
+    for (const room of named.length ? named : ["No room number"]) byRoom.set(room, [...(byRoom.get(room) ?? []), item]);
+  }
+  return [...byRoom].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+    .flatMap(([room, items]) => [el("h2", /^\d/.test(room) ? `Room ${room}` : room), itemList(items, d.sources)]);
+}
+
+function notes(d: Handover) {
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = "Search the notes, for example 309";
+  search.setAttribute("aria-label", "Search the notes");
+  const list = el("div", undefined, "notes");
+  const fill = () => {
+    const wanted = search.value.trim().toLowerCase();
+    const found = Object.entries(d.sources).filter(([id, s]) => `${sourceLabel(id, s)} ${s.text}`.toLowerCase().includes(wanted));
+    list.replaceChildren(...found.map(([id, s]) => sourceBlock(id, s)));
+    if (!found.length) list.append(el("p", "No notes match."));
+  };
+  search.addEventListener("input", fill);
+  fill();
+  return [search, list];
+}
+
+/** Draws the view named in the address, from the handover already loaded. */
+function show() {
+  const view = VIEWS.find((v) => `#${v}` === location.hash) ?? "dashboard";
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".menu a")) {
+    if (link.hash === `#${view}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (!data) return $("result").replaceChildren();
+  if (!data.items.length) {
+    return $("result").replaceChildren(...warningBox(data), el("p", "No items were produced. This is not an all-clear; check the feed."));
+  }
+  $("result").replaceChildren(...{ dashboard, tasks, rooms, notes }[view](data));
+}
 
 async function fetchText(url: string) {
   const response = await fetch(url);
@@ -105,7 +164,8 @@ async function load() {
   const go = $<HTMLButtonElement>("go");
   $("retry").hidden = true;
   go.disabled = true;
-  $("result").replaceChildren(); // never leave another morning's handover on screen
+  data = null;
+  show(); // never leave another morning's handover on screen
   status.className = "";
   status.textContent = "Reading the night's records. This can take up to a minute.";
   try {
@@ -117,10 +177,11 @@ async function load() {
       body: JSON.stringify({ hotel, events, proseText, morningDate: $<HTMLInputElement>("morning").value }),
       signal: AbortSignal.timeout(180_000),
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error([data.error ?? `HTTP ${response.status}`, ...(data.details ?? [])].join(" "));
-    render(data);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error([body.error ?? `HTTP ${response.status}`, ...(body.details ?? [])].join(" "));
+    data = body as Handover;
     status.textContent = "";
+    show();
   } catch (error) {
     status.className = "error";
     status.textContent = `Failed: ${(error as Error).message}`;
@@ -133,3 +194,5 @@ async function load() {
 
 $("form").addEventListener("submit", (event) => { event.preventDefault(); load(); });
 $("retry").addEventListener("click", load);
+window.addEventListener("hashchange", show);
+load();

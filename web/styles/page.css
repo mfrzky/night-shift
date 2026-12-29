@@ -63,6 +63,11 @@ input[type="search"] { width: 100%; margin-top: 1.5rem; }
 .loading::before { content: ""; display: block; width: 35%; height: 100%; background: var(--night); border-radius: 1rem; animation: slide 1.4s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .loading::before { width: 100%; opacity: .5; animation: none; } }
+.waiting { margin-top: 1rem; padding: 1rem 1.25rem; background: var(--surface); border-radius: .5rem; }
+.waiting h2 { font-size: 1.125rem; margin: .75rem 0 .25rem; }
+.waiting p { margin: .25rem 0; }
+.waiting ol { margin: 0 0 .75rem; padding-left: 1.25rem; }
+.waiting li { margin: .25rem 0; }
 [hidden] { display: none !important; }
 
 #status:not(:empty) { margin: 1.5rem 0; padding: 1rem 1.25rem; background: var(--surface); border-radius: .5rem; }

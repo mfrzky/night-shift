@@ -35,6 +35,16 @@ import "../styles/page.css";
     <div class="wrap">
       <div id="status" role="status" aria-live="polite"></div>
       <div id="loading" class="loading" role="progressbar" aria-label="Preparing the handover" hidden></div>
+      <div id="waiting" class="waiting" hidden>
+        <p id="reading"></p>
+        <h2>What happens while you wait</h2>
+        <ol>
+          <li>Notes written after 07:00 on the chosen morning are left out.</li>
+          <li>Notes about the same problem are put together.</li>
+          <li>Each summary is checked against the original notes. If it cannot be checked, you see the note itself.</li>
+        </ol>
+        <p>You will then see what to act on first, what is pending, and what is for information.</p>
+      </div>
       <button id="retry" class="primary" type="button" hidden>Retry</button>
       <main id="result"></main>
     </div>

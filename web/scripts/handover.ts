@@ -214,11 +214,14 @@ async function load() {
   };
   tick();
   const timer = setInterval(tick, 1000);
+  $("reading").textContent = "Opening the records.";
   $("loading").hidden = false;
+  $("waiting").hidden = false;
   try {
     const { hotel, events } = JSON.parse(await fetchText("/sample/events.json"));
     const proseText = await fetchText("/sample/night-logs.md");
     roomOf = new Map((events as { id: string; room: string | null }[]).flatMap((e) => (e.room ? [[e.id, e.room]] : [])));
+    $("reading").textContent = `Reading ${events.length} system records and the handwritten night log.`;
     const response = await fetch("/handover", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -239,6 +242,7 @@ async function load() {
   } finally {
     clearInterval(timer);
     $("loading").hidden = true;
+    $("waiting").hidden = true;
     running = false;
     go.disabled = false;
   }

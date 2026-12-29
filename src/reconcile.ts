@@ -68,6 +68,37 @@ function sourceFlags(source: Source, all: Source[], offset: string): string[] {
   return flags;
 }
 
+/** Room numbers a record is about: its room field plus 3-digit numbers that are not amounts or times. */
+export function roomsOf(source: Source): string[] {
+  const inText = source.text.match(/(?<!(?:SGD|S\$|\$)\s?)(?<![\d.:,])\d{3}(?!\d|[.:,]\d)/g) ?? [];
+  return source.room ? [source.room, ...inText] : inText;
+}
+
+type Thread = Extraction["threads"][number];
+/**
+ * A model sometimes files unrelated records under one thread, where one "resolved" record would close
+ * them all. Records stay together only when they are linked by a room number.
+ */
+function splitByRoom(thread: Thread, byId: Map<string, Source>): Thread[] {
+  let groups: { rooms: Set<string>; entries: Thread["entries"] }[] = [];
+  for (const entry of thread.entries) {
+    const source = byId.get(entry.sourceId);
+    const rooms = new Set(source ? roomsOf(source) : []);
+    const linked = groups.filter((g) => [...rooms].some((r) => g.rooms.has(r)));
+    groups = [...groups.filter((g) => !linked.includes(g)), {
+      rooms: new Set([...rooms, ...linked.flatMap((g) => [...g.rooms])]),
+      entries: [...linked.flatMap((g) => g.entries), entry],
+    }];
+  }
+  if (groups.length <= 1) return [thread];
+  return groups.map((g) => ({
+    ...thread,
+    summary: "", // the sentence described the mixed group, so quote the record instead
+    entries: g.entries,
+    conflicts: thread.conflicts.filter((c) => c.sourceIds.every((id) => g.entries.some((e) => e.sourceId === id))),
+  }));
+}
+
 type Entry = { source: Source; effect: "opens" | "update" | "resolves" | "info"; quote: string };
 
 export function reconcile(sources: Source[], extracted: Extraction, morningDate: string, offset: string) {
@@ -101,7 +132,7 @@ export function reconcile(sources: Source[], extracted: Extraction, morningDate:
     threads.push({ summary: "", category, urgent: s.kind === "event", conflicts: [], entries: [{ sourceId: s.id, effect, quote: s.text }] });
   }
 
-  for (const thread of threads) {
+  for (const thread of threads.flatMap((t) => splitByRoom(t, byId))) {
     const entries: Entry[] = [];
     for (const e of thread.entries) {
       const source = byId.get(e.sourceId);

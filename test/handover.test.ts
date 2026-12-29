@@ -91,3 +91,12 @@ test("priority of a structured record follows its type, not the model", async ()
   const wrong = fake([{ ...thread([["evt_5", "opens", "Guest felt unwell."]]), category: "info" }]);
   assert.equal((await call(wrong, [incident])).body.items[0].priority, "act");
 });
+
+test("a resolved record about another room cannot close an open one", async () => {
+  const incident = event("evt_5", "2026-05-28T02:00:00+08:00", "pending", "Guest felt unwell.", "301");
+  const parcel = event("evt_6", "2026-05-29T03:00:00+08:00", "resolved", "Parcel collected.", "117");
+  const lumped = fake([thread([["evt_5", "opens", "Guest felt unwell."], ["evt_6", "resolves", "Parcel collected."]])]);
+  const open = (await call(lumped, [incident, parcel])).body.items.find((i: { refs: string[] }) => i.refs.includes("evt_5"));
+  assert.equal(open.state, "still_open");
+  assert.deepEqual(open.refs, ["evt_5"]);
+});
